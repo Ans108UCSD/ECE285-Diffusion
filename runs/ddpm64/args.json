@@ -1,0 +1,14 @@
+{
+ "data": "data/data/Histopathology",
+ "out": "runs/ddpm64",
+ "size": 64,
+ "bs": 64,
+ "lr": 0.0002,
+ "steps": 40000,
+ "warmup": 1000,
+ "ema": 0.9995,
+ "sample_every": 5000,
+ "seed": 0,
+ "ch": 64,
+ "mult": "1224"
+}

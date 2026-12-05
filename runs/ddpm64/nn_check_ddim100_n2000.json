@@ -1,0 +1,16 @@
+{
+ "frac_textured_gen": 0.9535000324249268,
+ "frac_textured_train": 0.9837806820869446,
+ "gen_to_train_textured": {
+  "0.01": 0.0596,
+  "0.05": 0.0812,
+  "0.5": 0.1607
+ },
+ "train_to_train_textured": {
+  "0.01": 0.0645,
+  "0.05": 0.099,
+  "0.5": 0.1518
+ },
+ "train_near_duplicates(<0.02)": 42,
+ "gen_textured_closer_than_train_1pct": 0.013109596446156502
+}

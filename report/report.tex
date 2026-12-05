@@ -1,0 +1,150 @@
+\documentclass{article}
+\PassOptionsToPackage{numbers,compress}{natbib}
+\usepackage[preprint]{neurips_2025}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{subcaption}
+\usepackage{wrapfig}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+
+\title{Generating Histopathology Images with a Denoising Diffusion Model}
+
+\author{%
+  Anlan Sun \\
+  ECE 285, Homework 3 \\
+  \texttt{ans108@ucsd.edu}
+}
+
+\begin{document}
+\maketitle
+
+\vspace{-1.2em}
+\begin{abstract}
+We implement a denoising diffusion probabilistic model (DDPM; Ho et al., NeurIPS 2020) from scratch and train it on 5{,}179 H\&E
+histopathology images. A 17.2M-parameter U-Net trained for 40k steps at $64{\times}64$ generates realistic tissue patches without memorizing the
+training set. With 1000-step ancestral sampling it reaches FID 29.4 (real-vs-real floor 17.7 at the same sample size); 100-step DDIM is
+$10\times$ faster but clearly worse (FID 62.6). Evaluation uses the PyTorch-Ignite FID and Inception Score.
+\end{abstract}
+
+\vspace{-0.6em}
+\section{Method}
+\vspace{-0.3em}
+\textbf{Forward process.} An image $x_0\in[-1,1]^{3\times64\times64}$ is gradually noised over $T=1000$ steps with a linear
+schedule $\beta_t\in[10^{-4},0.02]$, so that $q(x_t\mid x_0)=\mathcal N\big(\sqrt{\bar\alpha_t}\,x_0,(1-\bar\alpha_t)I\big)$ with
+$\bar\alpha_t=\prod_{s\le t}(1-\beta_s)$.
+\textbf{Training.} A U-Net $\epsilon_\theta(x_t,t)$ predicts the injected noise and is trained with the simplified objective
+$\mathcal L=\mathbb E_{t,x_0,\epsilon}\|\epsilon-\epsilon_\theta(\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\,t)\|^2$,
+$t\sim\mathcal U\{1,\dots,T\}$, $\epsilon\sim\mathcal N(0,I)$.
+\textbf{Sampling.} We implement ancestral DDPM sampling, $x_{t-1}\sim\mathcal N(\tilde\mu_t(x_t,\hat x_0),\tilde\beta_tI)$ with
+$\hat x_0=(x_t-\sqrt{1-\bar\alpha_t}\,\epsilon_\theta)/\sqrt{\bar\alpha_t}$ clipped to $[-1,1]$, and deterministic DDIM
+sampling (Song et al., ICLR 2021) ($\eta=0$) on an evenly strided subset of timesteps, which needs far fewer network evaluations (NFE).
+\textbf{Network.} The U-Net follows Ho et al.: four resolutions ($64\!\to\!8$) with $(1,2,2,4)\times64$ channels, two
+residual blocks per resolution (GroupNorm, SiLU, dropout 0.1), a sinusoidal time embedding added in every block, 4-head
+self-attention at $16{\times}16$ and in the bottleneck, and zero-initialized last layers so every block starts as the identity.
+
+\vspace{-0.4em}
+\section{Experimental setup}
+\vspace{-0.3em}
+\begin{wraptable}{r}{0.47\textwidth}
+\vspace{-1.3em}
+\centering\small
+\caption{Hyperparameters.}\label{tab:hp}
+\vspace{-0.5em}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Resolution & $64{\times}64$ (bicubic from $256$) \\
+Augmentation & random flip + $90^\circ$ rotations \\
+Diffusion & $T{=}1000$, linear $\beta$, $\epsilon$-prediction \\
+U-Net & ch.\ 64, mult.\ (1,2,2,4), 17.2M \\
+Optimizer & AdamW, lr $2{\times}10^{-4}$, no w.\ decay \\
+LR schedule & 1k-step linear warm-up, constant \\
+Batch / steps & 64 / 40{,}000 ($\approx$494 epochs) \\
+Grad.\ clipping & global norm 1.0 \\
+EMA of weights & decay 0.9995 \\
+Precision & bfloat16 autocast \\
+Hardware / time & RTX 4060 Laptop 8\,GB / $\approx$4.0\,h \\
+\bottomrule
+\end{tabular}
+\vspace{-1.2em}
+\end{wraptable}
+\textbf{Data.} We use the \emph{Histopathology} folder (5{,}179 RGB images of $256{\times}256$) of the Kaggle dataset
+\texttt{rushilprajapati/data-final}; all images are used for training. To fit an 8\,GB GPU, images are downsampled to $64{\times}64$. Tissue has no canonical orientation, so each batch is augmented with a
+random element of the dihedral group (flips and $90^\circ$ rotations), giving eight variants of each image. Table~\ref{tab:hp} lists the hyperparameters; we sample with the EMA of the weights.
+
+\textbf{Evaluation.} FID and IS are computed with the PyTorch-Ignite metrics, following the Ignite GAN-evaluation tutorial.
+Generated and real images (both $64{\times}64$) are bilinearly resized to $299{\times}299$ and ImageNet-normalized. Ignite's
+FID uses the 1000-class softmax probabilities as features by default; we use the 2048-d pool3 features instead, as in the
+original FID definition. FID compares $N$ generated with $N$ random training images; as a reference floor we report the FID
+between two disjoint sets of 2{,}000 real images.
+
+\vspace{-0.4em}
+\section{Results}
+\vspace{-0.3em}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.84\linewidth]{figs/loss.pdf}
+\caption{Training loss ($\epsilon$-MSE per 100 steps); right: after warm-up, with 2.1k-step rolling mean.}
+\label{fig:loss}
+\vspace{0.3em}
+\begin{subfigure}{0.315\linewidth}\includegraphics[width=\linewidth]{figs/real.png}\caption{Real ($64{\times}64$)}\end{subfigure}\hfill
+\begin{subfigure}{0.315\linewidth}\includegraphics[width=\linewidth]{figs/generated.png}\caption{DDIM, 100 steps}\end{subfigure}\hfill
+\begin{subfigure}{0.315\linewidth}\includegraphics[width=\linewidth]{figs/generated_ddpm.png}\caption{DDPM, 1000 steps}\end{subfigure}
+\caption{Random real images vs.\ the first 64 (uncurated) generated images of each sampler.}
+\label{fig:samples}
+\end{figure}
+\textbf{Training loss} (Fig.~\ref{fig:loss}) falls from $\approx$1.0 to 0.045 within 500 steps, then slowly from 0.036
+(step 2k) to 0.031 (step 40k). It stays noisy because $t$ is sampled uniformly and the loss at small $t$ is orders of magnitude larger than at large $t$.
+
+\textbf{FID and IS} (Table~\ref{tab:metrics}). The sampler matters a lot: at equal $N{=}2000$, 1000-step ancestral DDPM
+sampling reaches FID 29.4, $1.7\times$ the real-vs-real floor of 17.7 and $2.1\times$ lower than 100-step DDIM (62.6), at
+$10\times$ the cost. DDIM gains little beyond 50 steps (71.3 $\to$ 63.0 $\to$ 62.6). FID is biased upward for small $N$
+(DDIM-100: 62.6 at $N{=}2000$ vs.\ 50.9 at $N{=}5000$), so we only compare at equal $N$. IS hardly separates the samplers
+(3.9--4.2; real data 4.4) and even ranks DDPM lowest, since ImageNet classes do not separate H\&E patches well.
+
+\begin{wraptable}{r}{0.5\textwidth}
+\vspace{-1.4em}
+\centering\small
+\caption{Sample quality (PyTorch-Ignite). NFE = network evaluations per image; s/img on the RTX 4060.
+$^\dagger$FID between two disjoint sets of 2000 real images; IS of 2000 real images.}
+\label{tab:metrics}
+\vspace{-0.5em}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Sampler & NFE & $N$ & s/img & FID$\downarrow$ & IS$\uparrow$ \\
+\midrule
+DDIM & 25 & 2000 & 0.054 & 71.3 & 4.10 \\
+DDIM & 50 & 2000 & 0.108 & 63.0 & 4.23 \\
+DDIM & 100 & 2000 & 0.216 & 62.6 & 4.15 \\
+\textbf{DDPM} & \textbf{1000} & \textbf{2000} & 2.18 & \textbf{29.4} & 3.88 \\
+\midrule
+DDIM & 100 & 5000 & 0.216 & 50.9 & 4.16 \\
+\midrule
+Real data$^\dagger$ & -- & 2000 & -- & 17.7 & 4.43 \\
+\bottomrule
+\end{tabular}
+\vspace{-1.0em}
+\end{wraptable}
+\textbf{Generated samples} (Fig.~\ref{fig:samples}, uncurated) reproduce the main features of the H\&E data: pink
+eosin-stained stroma and muscle fibres, purple nuclei of varied size and density, red blood-cell regions, white lumen, and stain
+variation between slides. DDIM samples are more often blurry, with soft cell boundaries and over-saturated colors; DDPM samples
+have sharper nuclei and colors closer to the real data. The fresh noise injected at every ancestral step likely corrects errors
+that the deterministic DDIM trajectory accumulates.
+
+\textbf{Memorization check.} The pixel-space distance from each generated image to its nearest training image has the same
+distribution as the distance from each training image to its nearest \emph{other} training image (median RMS 0.144 DDPM /
+0.161 DDIM vs.\ 0.152; blank patches excluded), and even the closest pairs show different tissue: the model does not copy.
+
+
+\textbf{Limitations.} $64{\times}64$ loses nuclear detail; full-resolution or latent diffusion and tissue-type conditioning
+would likely help, and ImageNet-feature FID/IS judge histology realism only loosely.
+
+\end{document}

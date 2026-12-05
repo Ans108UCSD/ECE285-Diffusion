@@ -1,0 +1,14 @@
+.venv/
+.tex/
+__pycache__/
+data/
+*.log
+runs/*/ckpt.pt
+runs/*/eval_*/samples.pt
+runs/*/eval_*/png/
+runs/*/eval_*/metrics_softmax_fid.json
+runs/*/nn_check.json
+runs/*/nn_closest.png
+runs/*/nn_closest_textured.png
+runs/*/nn_pairs.png
+runs/*/nn_random_textured.png
