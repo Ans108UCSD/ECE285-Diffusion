@@ -31,6 +31,7 @@ We implement a denoising diffusion probabilistic model (DDPM; Ho et al., NeurIPS
 histopathology images. A 17.2M-parameter U-Net trained for 40k steps at $64{\times}64$ generates realistic tissue patches without memorizing the
 training set. With 1000-step ancestral sampling it reaches FID 29.4 (real-vs-real floor 17.7 at the same sample size); 100-step DDIM is
 $10\times$ faster but clearly worse (FID 62.6). Evaluation uses the PyTorch-Ignite FID and Inception Score.
+Code: \url{https://github.com/Ans108UCSD/ECE285-Diffusion}.
 \end{abstract}
 
 \vspace{-0.6em}
